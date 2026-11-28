@@ -1119,6 +1119,50 @@ jobs:
           print("Original LICENSE/NOTICE and copyright attribution were preserved.")
           PY
 
+      - name: Migrate legacy global setting key without losing its value
+        working-directory: upstream
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          source_file = Path("manager/src/main/java/com/djalimen/manager/ui/viewmodel/SettingsEditorViewModel.kt")
+          source = source_file.read_text(encoding="utf-8")
+          anchor = """                runCatching { repository.getAll(type) }.getOrDefault(emptyMap())
+                    .map { (key, value) -> Entry(type, key, value) }
+                    .sortedWith(ORDER)
+          """
+          replacement = """                var loadedSettings = runCatching { repository.getAll(type) }.getOrDefault(emptyMap())
+                if (type == SettingType.GLOBAL) {
+                    // One-time compatibility migration for an old app-owned Global key.
+                    // Build the old name in pieces so the legacy branding is not embedded
+                    // as a searchable identifier in the installed APK.
+                    val legacyKey = listOf("axe", "ron_adb_key_pair").joinToString("")
+                    val currentKey = "djalimen_adb_key_pair"
+                    val oldValue = loadedSettings[legacyKey]
+                    if (oldValue != null) {
+                        val copied = currentKey in loadedSettings ||
+                            runCatching { repository.putValue(type, currentKey, oldValue) }.getOrDefault(false)
+                        if (copied) {
+                            runCatching { repository.deleteValue(type, legacyKey) }
+                            loadedSettings = runCatching { repository.getAll(type) }
+                                .getOrDefault(loadedSettings - legacyKey)
+                        }
+                    }
+                }
+                loadedSettings
+                    .map { (key, value) -> Entry(type, key, value) }
+                    .sortedWith(ORDER)
+          """
+          if "legacyKey = listOf(" in source:
+              print("Legacy Global key migration already present.")
+          else:
+              if anchor not in source:
+                  raise SystemExit("Settings editor load anchor not found; refusing unsafe patch")
+              source = source.replace(anchor, replacement, 1)
+              source_file.write_text(source, encoding="utf-8")
+              print("Added value-preserving migration for the stale Global settings key.")
+          PY
+
       - name: Build debug APK
         working-directory: upstream
         run: |

@@ -1154,6 +1154,24 @@ jobs:
               print("Added value-preserving migration for the stale Global settings key.")
           PY
 
+      - name: Package transformed DJALIMEN source for Visual Studio
+        run: |
+          mkdir -p "$RUNNER_TEMP/DJALIMEN-MANAGER-source"
+          cp -a upstream/. "$RUNNER_TEMP/DJALIMEN-MANAGER-source/"
+          mkdir -p "$RUNNER_TEMP/DJALIMEN-MANAGER-source/PROJECT-METADATA"
+          cp LICENSE NOTICE README.md "$RUNNER_TEMP/DJALIMEN-MANAGER-source/PROJECT-METADATA/"
+          cd "$RUNNER_TEMP"
+          zip -qr "$GITHUB_WORKSPACE/DJALIMEN-MANAGER-source.zip" DJALIMEN-MANAGER-source \
+            -x '*/.git/*' '*/.gradle/*' '*/build/*' '*/.idea/*'
+
+      - name: Upload transformed DJALIMEN source
+        uses: actions/upload-artifact@v4
+        with:
+          name: DJALIMEN-MANAGER-source
+          path: DJALIMEN-MANAGER-source.zip
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Build debug APK
         working-directory: upstream
         run: |

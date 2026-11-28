@@ -1127,38 +1127,29 @@ jobs:
 
           source_file = Path("manager/src/main/java/com/djalimen/manager/ui/viewmodel/SettingsEditorViewModel.kt")
           source = source_file.read_text(encoding="utf-8")
-          anchor = """                runCatching { repository.getAll(type) }.getOrDefault(emptyMap())
-                    .map { (key, value) -> Entry(type, key, value) }
-                    .sortedWith(ORDER)
-          """
-          replacement = """                var loadedSettings = runCatching { repository.getAll(type) }.getOrDefault(emptyMap())
-                if (type == SettingType.GLOBAL) {
-                    // One-time compatibility migration for an old app-owned Global key.
-                    // Build the old name in pieces so the legacy branding is not embedded
-                    // as a searchable identifier in the installed APK.
-                    val legacyKey = listOf("axe", "ron_adb_key_pair").joinToString("")
-                    val currentKey = "djalimen_adb_key_pair"
-                    val oldValue = loadedSettings[legacyKey]
-                    if (oldValue != null) {
-                        val copied = currentKey in loadedSettings ||
-                            runCatching { repository.putValue(type, currentKey, oldValue) }.getOrDefault(false)
-                        if (copied) {
-                            runCatching { repository.deleteValue(type, legacyKey) }
-                            loadedSettings = runCatching { repository.getAll(type) }
-                                .getOrDefault(loadedSettings - legacyKey)
-                        }
-                    }
-                }
-                loadedSettings
-                    .map { (key, value) -> Entry(type, key, value) }
-                    .sortedWith(ORDER)
-          """
+          needle = "runCatching { repository.getAll(type) }.getOrDefault(emptyMap())"
+          replacement = """runCatching {
+                      val settings = repository.getAll(type)
+                      if (type == SettingType.GLOBAL) {
+                          // Keep the stored value while moving the stale app-owned key.
+                          // Split the old name so it is not embedded as a searchable APK string.
+                          val legacyKey = listOf("axe", "ron_adb_key_pair").joinToString("")
+                          val currentKey = "djalimen_adb_key_pair"
+                          val oldValue = settings[legacyKey]
+                          if (oldValue != null) {
+                              val copied = currentKey in settings ||
+                                  runCatching { repository.putValue(type, currentKey, oldValue) }.getOrDefault(false)
+                              if (copied) runCatching { repository.deleteValue(type, legacyKey) }
+                              if (copied) repository.getAll(type) else settings
+                          } else settings
+                      } else settings
+                  }.getOrDefault(emptyMap())"""
           if "legacyKey = listOf(" in source:
               print("Legacy Global key migration already present.")
+          elif needle not in source:
+              raise SystemExit("Settings editor repository load expression not found; refusing unsafe patch")
           else:
-              if anchor not in source:
-                  raise SystemExit("Settings editor load anchor not found; refusing unsafe patch")
-              source = source.replace(anchor, replacement, 1)
+              source = source.replace(needle, replacement, 1)
               source_file.write_text(source, encoding="utf-8")
               print("Added value-preserving migration for the stale Global settings key.")
           PY
